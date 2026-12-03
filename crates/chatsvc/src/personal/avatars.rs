@@ -10,18 +10,16 @@ use session::{App, Session};
 
 use crate::error::{Error, Result};
 
-const AVATAR_FETCH: &str = r#"(async (args) => {
-  try {
-    const response = await fetch(args.url, { credentials: 'include' });
-    if (!response.ok) return { status: response.status, body: null };
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    let binary = '';
-    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-    return { status: response.status, body: btoa(binary) };
-  } catch (error) {
-    return { status: 0, body: String(error) };
-  }
-})"#;
+const AVATAR_FETCH: &str = r#"try {
+  const response = await fetch(args.url, { credentials: 'include' });
+  if (!response.ok) return { status: response.status, body: null };
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return { status: response.status, body: btoa(binary) };
+} catch (error) {
+  return { status: 0, body: String(error) };
+}"#;
 
 pub fn user_avatar_url(user_id: &str, display_name: &str) -> String {
     let name = if display_name.trim().is_empty() {

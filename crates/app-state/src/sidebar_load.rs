@@ -105,6 +105,22 @@ impl AppState {
             .filter(|_| removed)
             .and_then(|chat_id| self.next_chat_after(chat_id));
         self.adopt_loaded_sidebar(loaded, cx);
+        // Personal mode has no Graph engine to discover people: ask for the avatars of the
+        // members we just synced (no-op if the personal session is not up yet; the
+        // PersonalSession event asks again once it is).
+        if self.personal_session.is_some() {
+            let mut user_ids: Vec<String> = self
+                .sidebar
+                .chats
+                .iter()
+                .flat_map(|chat| chat.members.iter().filter_map(|member| member.user_id.clone()))
+                .collect();
+            user_ids.sort();
+            user_ids.dedup();
+            if !user_ids.is_empty() {
+                self.request_avatars(user_ids, cx);
+            }
+        }
         self.warm_recent_chats();
         if removed {
             self.leave_removed_selection(next, cx);

@@ -826,13 +826,17 @@ impl AppState {
                         .flatten()
                         .unwrap_or_default();
                     match chatsvc::personal::avatars::fetch(&session, user_id, &name).await {
-                        Ok(bytes) => {
+                        Ok(Some(bytes)) => {
                             let _ = store.upsert_avatar(&store::AvatarRecord {
                                 user_id: user_id.clone(),
-                                bytes,
+                                bytes: Some(bytes),
                                 content_type: "image/jpeg".to_owned(),
                                 fetched_at: chrono::Utc::now(),
                             });
+                        }
+                        Ok(None) => {
+                            // No photo in Teams Free: leave the row alone so the next
+                            // sidebar sync can retry instead of caching Missing forever.
                         }
                         Err(error) => {
                             app_base::diagnostics::record(format!("personal avatar: {error}"));
@@ -1533,6 +1537,20 @@ impl AppState {
             BackendEvent::PersonalSession(session) => {
                 self.personal_session = Some(session);
                 self.resend_outbox(cx);
+                // Personal mode has no Graph engine to discover people: ask for the avatars
+                // of the members already synced into the sidebar (request_avatars picks the
+                // personal page-fetch branch when there is no engine).
+                let mut user_ids: Vec<String> = self
+                    .sidebar
+                    .chats
+                    .iter()
+                    .flat_map(|chat| chat.members.iter().filter_map(|member| member.user_id.clone()))
+                    .collect();
+                user_ids.sort();
+                user_ids.dedup();
+                if !user_ids.is_empty() {
+                    self.request_avatars(user_ids, cx);
+                }
             }
         }
         cx.notify();
