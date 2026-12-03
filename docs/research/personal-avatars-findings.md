@@ -46,7 +46,12 @@ Probed through the same personal page-fetch after sign-in:
 
 The web client carries presence over its realtime (trouter) channel. Presence dots in personal mode are blocked on stage 5 of #169; HTTP probing is a dead end.
 
-External cross-check (2026-12-03): public write-ups of the Teams web client confirm the Trouter socket uses socket.io framing (e.g. `ua=BizChat` on work Teams) and carries auth/presence chatter, while chat content travels over a separate lazily-opened hub. On `teams.live.com/v2/` a page-level WebSocket tap installed before SPA boot saw **zero** WebSocket constructors over 35 s, and CDP `Network.webSocketCreated` saw none either (the tab may use a Worker or open Trouter only on user activity). No protocol facts were invented; the blocker stands.
+External cross-check (2026-12-03): public write-ups confirm Trouter is socket.io-framed and carries auth/presence chatter; chat content travels over a separate lazily-opened hub. CDP Network capture on `teams.live.com/v2/` (with the tab actively navigated, not parked on robots.txt) saw:
+
+- `wss://go.trouter.teams.microsoft.com/v4/c?tc=…&ua=SkypeSpaces…` (plus `wss://augloop.office.com/`).
+- Frames are socket.io packets `5:n::{…}` with plain JSON (no gzip in this capture): `trouter.connected` carries `id`, `ccid`, and a regional `url` like `https://pub-ent-euno-09-f.trouter.teams.microsoft.com:8443/v4/f/{id}/`; `trouter.message_loss` is routine housekeeping. No presence event was observed at idle.
+
+Earlier "zero WebSocket constructors" was an artefact: the tab had parked itself on `robots.txt` after idle. Next step: keep the tab awake while subscribing to presence via the Trouter control channel, then decode frames from the regional `/v4/f/...` endpoint. No protocol facts invented.
 
 ## Reusable research tools
 
