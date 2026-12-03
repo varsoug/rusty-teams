@@ -213,7 +213,7 @@ Sanitised capture of `https://teams.live.com/v2/` (2026-11-30). Query strings, a
 | `teams.live.com/api/mt/v2.0/me/calendars/default/calendarView` | GET | (not wired) | personal calendar view | R | no |
 | `teams.live.com/api/mt/beta/users/{mri}/profilepicturev2` | GET | `crates/chatsvc/src/personal/avatars.rs` | user avatar JPEG, page-fetch with page cookies. Query keys seen in the web page: `displayname` (required, any non-empty string), `size`, `ts`, `imageUri` (optional); without `displayname` the service answers 404 JSON | R | no |
 | `teams.live.com/api/groups/v1/threads/{thread}/profilepicturev2` | GET | (not wired) | group chat avatar JPEG, same origin/cookie path | R | no |
-| `teams.live.com/ups/global/v1/presence/getpresence/` | POST | (not wired) | presence | R | no |
+| `teams.live.com/ups/global/v1/presence/getpresence/` | GET | (not wired) | probed via the personal page-fetch after sign-in: **401** (`substatuscode`), plain cookies and the SkypeToken header are not enough; the web client carries presence updates over its realtime channel. Presence dots in personal mode are blocked on the realtime stage of #169 | R | no |
 | `teams.live.com/ups/global/v1/me/endpoints/` | PUT | (not wired) | presence endpoint | W | no |
 | `go.trouter.teams.microsoft.com/` | GET | (browser) | Trouter bootstrap | R | no |
 | `wss://*.trouter.skype.com/v4/c` | WS | (browser) | realtime after bootstrap | R | no |
