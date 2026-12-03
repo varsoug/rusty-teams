@@ -1,0 +1,51 @@
+# Personal Teams Free avatars — live Windows findings (#169, 2026-12-03)
+
+Status: **avatar bytes are fetched and cached correctly; the dots still show initials in the UI. Blocked.**
+
+This file records *what was tried and what was observed* so the work is not repeated. No account data is included.
+
+## Working pipeline (verified)
+
+1. **Capture** — the web client on `teams.live.com/v2/` loads avatars as plain `<img>` requests. Live CDP on the app's own WebView2 page found:
+
+   - `GET https://teams.live.com/api/mt/beta/users/{mri}/profilepicturev2?displayname={name}` → `image/jpeg`, 200 (1850 bytes) or 404 JSON when no photo. Query keys seen: `displayname` (required; any non-empty string), `size`, `ts`, `imageUri` (optional). A bare URL without `displayname` returns 404.
+   - `GET https://teams.live.com/api/groups/v1/threads/{thread}/profilepicturev2` → `image/jpeg`, 200, cookies only. Documented, not wired.
+
+2. **Fetch** — `crates/chatsvc/src/personal/avatars.rs` runs a tiny page script through `Session::run_page_script(App::Personal, …)` with `credentials: 'include'`, base64-encodes the bytes in the page and returns them to Rust. No tokens leave the page. `run_page_script` wraps the supplied body in its own async IIFE, so the body must be bare `try { … }` statements — an extra IIFE returns a function and decodes as `None`.
+
+3. **Cache** — `app_state::request_avatars` has a personal branch (no Graph engine) that fetches the JPEG and writes it to the existing `avatars` table. 404 leaves the row absent so a later sync can retry. `Store::all_avatars()` plus `AppState::new` preload all rows into `Directory` before the first frame — personal mode has no engine-driven directory pass.
+
+4. **Verified by tests/logs** — 17 avatars cached (valid JPEG, `FFD8FFE0`, 64×64); `avatars preloaded: 17`; every `face_circle` call receives `AvatarState::Ready`; `square_texture` and `AvatarPhoto::texture()` decode a captured JPEG into pixels at sizes 20/36/56/64; `window.paint_image` returns no error.
+
+## What did NOT work (do not repeat without a new hypothesis)
+
+| Attempt | Result |
+|---|---|
+| Original canvas + `window.paint_image` | initials remain |
+| Replace with `img(ImageSource::Render(texture.image))` (the pattern used by call views / bot tiles) | initials remain |
+| `window.refresh()` after `schedule_texture` | initials remain |
+| Remove `rounded` / `object_fit` from `img` variant | initials remain |
+| Convert JPEG → PNG in `app_state` before caching (17 rows became `image/png`) | initials remain |
+| Hunting for a key mismatch | no mismatch: all faces logged `… = ready` |
+| Hunting for a decode failure | no failure: captured JPEG builds textures at all UI sizes |
+| Hunting for `paint_image` errors | none returned |
+
+Demo mode (`--demo`) draws its avatars correctly. It uses the same `avatar_state_from` → `AvatarState::Ready` → `photo_disc` path with a synthetic PNG (48×48). JPEG vs PNG was ruled out by the conversion attempt above.
+
+The remaining difference is environmental: on this Windows machine the RGBA `RenderImage` built by `AvatarPhoto` does not become visible, while images loaded through `gpui_kit`'s resource loader do. This is where to dig next — e.g. render the cached bytes through `ImageSource::Render` with an image from `window.use_asset::<ImgResourceLoader>` instead of the hand-built `RenderImage`, or instrument the `vendor/gpui-base` GPU upload path. Visual verification requires the desktop session; screenshots were attempted with `Graphics.CopyFromScreen` via PowerShell, but both app windows live on desktop 2 and were not capturable from the inspecting desktop.
+
+## Related blocker: presence dots
+
+Probed through the same personal page-fetch after sign-in:
+
+| Endpoint | Result |
+|---|---|
+| `GET /ups/global/v1/presence/getpresence/` | 401 (`substatuscode`) |
+| `GET /api/mt/beta/users/me/presence` | 404 |
+| `GET /api/csa/api/v3/teams/users/me/presence` | 404 |
+
+The web client carries presence over its realtime (trouter) channel. Presence dots in personal mode are blocked on stage 5 of #169; HTTP probing is a dead end.
+
+## Reusable research tools
+
+CDP scripts were used in the session directory (`cdp_probe.py`, `cdp_avatar_meta.py`, `cdp_avatar_probe2-5.py`, `cdp_network_presence.py`, `cdp_csa_keys.py`). They attach to `http://127.0.0.1:9223/json/list`; enable the port with `TEAMS_WEBVIEW_CDP_PORT=9223` (development-only env flag in `crates/webview/src/lib.rs`). They log only key names / status codes, never tokens or response bodies.
