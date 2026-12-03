@@ -43,3 +43,15 @@ pub(crate) const BROWSER_ARGUMENTS: &str = concat!(
     "--disable-breakpad --disable-client-side-phishing-detection --disable-gpu ",
     "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows",
 );
+
+/// [`BROWSER_ARGUMENTS`] plus a loopback DevTools port when `TEAMS_WEBVIEW_CDP_PORT` is set
+/// (development only: inspect the loaded Teams page over CDP).
+#[cfg(windows)]
+pub(crate) fn browser_arguments() -> String {
+    match std::env::var("TEAMS_WEBVIEW_CDP_PORT") {
+        Ok(port) if !port.is_empty() && port.chars().all(|digit| digit.is_ascii_digit()) => {
+            format!("{BROWSER_ARGUMENTS} --remote-debugging-port={port}")
+        }
+        _ => BROWSER_ARGUMENTS.to_owned(),
+    }
+}

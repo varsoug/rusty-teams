@@ -812,6 +812,41 @@ impl AppState {
                 cx.notify();
             });
             changed = true;
+        } else if let Some(session) = self.personal_session.clone().filter(|_| !uncached.is_empty()) {
+            // Personal Teams Free has no Graph engine: avatars come from the
+            // teams.live.com profilepicturev2 page-fetch (see chatsvc::personal::avatars).
+            self.directory.mark_avatars_pending(&uncached);
+            let store = self.store.clone();
+            let requested = uncached.clone();
+            let done = crate::runtime::spawn(async move {
+                for user_id in &requested {
+                    let name = store
+                        .display_name_for(user_id)
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default();
+                    match chatsvc::personal::avatars::fetch(&session, user_id, &name).await {
+                        Ok(bytes) => {
+                            let _ = store.upsert_avatar(&store::AvatarRecord {
+                                user_id: user_id.clone(),
+                                bytes,
+                                content_type: "image/jpeg".to_owned(),
+                                fetched_at: chrono::Utc::now(),
+                            });
+                        }
+                        Err(error) => {
+                            app_base::diagnostics::record(format!("personal avatar: {error}"));
+                        }
+                    }
+                }
+                Ok::<(), String>(())
+            });
+            self.on_done(done, cx, move |state, cx| {
+                state.resolve_pending_avatars(&uncached);
+                cx.emit(AppEvent::Directory);
+                cx.notify();
+            });
+            changed = true;
         }
         if changed {
             cx.emit(AppEvent::Directory);

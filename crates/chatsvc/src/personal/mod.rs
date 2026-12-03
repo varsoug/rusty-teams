@@ -4,6 +4,7 @@
 //! `docs/research/internal-endpoints.md`. List/read/send are researched; other
 //! operations still return [`PersonalError::NotResearched`].
 
+pub mod avatars;
 pub mod calendar;
 pub mod calling;
 pub mod chat;

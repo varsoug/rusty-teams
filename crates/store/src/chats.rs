@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use rusqlite::{Row, params};
+use rusqlite::{OptionalExtension, Row, params};
 
 use crate::error::Result;
 use crate::models::{ChatPreview, ChatRecord, MemberRecord};
@@ -215,6 +215,18 @@ impl Store {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         load_members(&connection, &mut chats)?;
         Ok(chats.pop())
+    }
+
+    /// A display name for `user_id` from any synced chat, for personal avatar lookups.
+    pub fn display_name_for(&self, user_id: &str) -> Result<Option<String>> {
+        let connection = self.read()?;
+        Ok(connection
+            .query_row(
+                "SELECT display_name FROM chat_members WHERE user_id = ?1 AND display_name <> '' LIMIT 1",
+                [user_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?)
     }
 }
 

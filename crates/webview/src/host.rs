@@ -27,7 +27,7 @@ use crate::host_dialog::{self, Dialog};
 use crate::park::{ParkDecision, ParkGate};
 use crate::sleep::{Activity, CallTally, Sleep, blocker, call_label};
 use crate::transport::{HostState, UiRequest, WebViewTransport};
-use crate::{BROWSER_ARGUMENTS, FORWARDED_EVENTS};
+use crate::{FORWARDED_EVENTS, browser_arguments};
 
 const WINDOW_CLASS: PCWSTR = w!("RustyTeamsWebView");
 const WM_DRAIN: u32 = WM_APP;
@@ -222,7 +222,7 @@ fn create_views(
 pub(crate) fn environment_options() -> ICoreWebView2EnvironmentOptions {
     let options = CoreWebView2EnvironmentOptions::default();
     unsafe {
-        options.set_additional_browser_arguments(BROWSER_ARGUMENTS.to_owned());
+        options.set_additional_browser_arguments(browser_arguments());
         options.set_allow_single_sign_on_using_os_primary_account(true);
     }
     options.into()
