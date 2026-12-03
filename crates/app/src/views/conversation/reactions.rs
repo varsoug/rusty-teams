@@ -148,7 +148,13 @@ impl ConversationView {
         let (mode, engine, store) = (state.mode, state.engine.clone(), state.store.clone());
         let engine = engine.filter(|_| !mode.read_only);
         if !mode.demo && engine.is_none() {
-            self.show_notice("Read-only mode: reaction not sent", cx);
+            self.show_notice(
+                &super::super::unavailable_notice(
+                    mode.context,
+                    "Read-only mode: reaction not sent",
+                ),
+                cx,
+            );
             return ReactionAttempt::Blocked;
         }
         let my_user_id = self.row_context(cx).my_user_id;

@@ -672,7 +672,11 @@ impl ImageViewer {
         };
         let message_key = item.message_key.clone();
         if self.app.read(cx).mode.read_only {
-            self.show_notice("Read-only mode: message not forwarded", cx);
+            let context = self.app.read(cx).mode.context;
+            self.show_notice(&super::unavailable_notice(
+                context,
+                "Read-only mode: message not forwarded",
+            ), cx);
             return;
         }
         let conversation_id = self.conversation_id.clone();

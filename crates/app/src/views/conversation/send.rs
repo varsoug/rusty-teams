@@ -670,7 +670,10 @@ impl ConversationView {
             return;
         }
         let Some(engine) = engine.filter(|_| !mode.read_only) else {
-            self.notice = Some("Read-only mode: edit not saved".to_owned());
+            self.notice = Some(super::super::unavailable_notice(
+                mode.context,
+                "Read-only mode: edit not saved",
+            ));
             self.show_main_composer(cx);
             self.composer
                 .update(cx, |composer, cx| composer.restore(&outgoing, window, cx));

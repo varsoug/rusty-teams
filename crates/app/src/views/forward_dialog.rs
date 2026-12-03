@@ -175,7 +175,10 @@ impl ForwardDialog {
         let comment = self.comment.read(cx).value().trim().to_owned();
         let state = self.app.read(cx);
         if state.mode.read_only {
-            self.error = Some("Read-only mode: message not forwarded".to_owned());
+            self.error = Some(super::unavailable_notice(
+                state.mode.context,
+                "Read-only mode: message not forwarded",
+            ));
             cx.notify();
             return;
         }

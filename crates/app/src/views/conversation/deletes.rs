@@ -19,7 +19,13 @@ impl ConversationView {
             return;
         }
         let Some(engine) = engine.filter(|_| !mode.read_only) else {
-            self.show_notice("Read-only mode: message not deleted", cx);
+            self.show_notice(
+                &super::super::unavailable_notice(
+                    mode.context,
+                    "Read-only mode: message not deleted",
+                ),
+                cx,
+            );
             return;
         };
         self.remember_delete(&record, cx);

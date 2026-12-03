@@ -112,3 +112,31 @@ pub mod window_zoom;
 pub use app_ui_kit::{
     card_chart, channel_tabs, draft_style, reaction_proposal_pill, scroll_edge, widgets,
 };
+
+/// Notice for an action that exists in work Teams but is not implemented on the personal
+/// Teams Free path yet. Personal users should not be told they are "read-only".
+pub fn unavailable_notice(context: app_base::account_context::TeamsContext, fallback: &str) -> String {
+    if context == app_base::account_context::TeamsContext::Personal {
+        "Not available in personal Teams yet".to_owned()
+    } else {
+        fallback.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use app_base::account_context::TeamsContext;
+
+    #[test]
+    fn personal_does_not_say_read_only() {
+        assert_eq!(
+            unavailable_notice(TeamsContext::Personal, "Read-only mode: reaction not sent"),
+            "Not available in personal Teams yet"
+        );
+        assert_eq!(
+            unavailable_notice(TeamsContext::Work, "Read-only mode: reaction not sent"),
+            "Read-only mode: reaction not sent"
+        );
+    }
+}
