@@ -53,17 +53,24 @@ pub async fn supervise_personal(
     };
     // Lets the outbox send through the same page-fetch session once it is connected.
     let _ = events.send(BackendEvent::PersonalSession(session.clone()));
+    let mut synced_once = false;
     loop {
         match sync_once(&session, &store, &events).await {
             Ok(()) => {
+                synced_once = true;
                 let _ = events.send(BackendEvent::Connection(ConnectionState::Online));
                 let _ = events.send(BackendEvent::Synced(Utc::now()));
             }
             Err(error) => {
                 crate::diagnostics::record(format!("personal sync: {error}"));
-                let _ = events.send(BackendEvent::Connection(ConnectionState::Failed(
-                    error.to_string().chars().take(120).collect(),
-                )));
+                // Until the first sync lands the page may still be loading teams.live.com
+                // (page-fetch fails on the navigation document): Connecting, not Failed.
+                let state = if synced_once {
+                    ConnectionState::Failed(error.to_string().chars().take(120).collect())
+                } else {
+                    ConnectionState::Connecting
+                };
+                let _ = events.send(BackendEvent::Connection(state));
             }
         }
         tokio::time::sleep(SYNC_INTERVAL).await;
@@ -83,19 +90,7 @@ async fn sync_once(session: &Session, store: &Store, events: &EventSender) -> ch
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|chat| {
-            let members = aggregator_members(chat)
-                .into_iter()
-                .map(|mut member| {
-                    if member.name.is_none() {
-                        member.name = name_hints.get(&member.user_id).cloned();
-                    }
-                    graph_member(&member, None)
-                })
-                .collect();
-            let graph = graph_chat_from_aggregator(chat, members)?;
-            Some(chat_record(&graph, &my_user_id))
-        })
+        .filter_map(|chat| chat_record_from_update(chat, &my_user_id, &name_hints))
         .collect();
     if !chats.is_empty() {
         let _ = store.upsert_chats(&chats);
@@ -217,6 +212,29 @@ fn infer_me_from_chats(store: &Store, updates: &Value) {
 }
 
 /// CSA members usually have no friendlyName; lastMessage and users still name people.
+fn chat_record_from_update(
+    chat: &Value,
+    my_user_id: &str,
+    name_hints: &HashMap<String, String>,
+) -> Option<store::ChatRecord> {
+    let members = aggregator_members(chat)
+        .into_iter()
+        .map(|mut member| {
+            if member.name.is_none() {
+                member.name = name_hints.get(&member.user_id).cloned();
+            }
+            graph_member(&member, None)
+        })
+        .collect();
+    let graph = graph_chat_from_aggregator(chat, members)?;
+    let mut record = chat_record(&graph, my_user_id);
+    // The consumer client publishes its own read flag; trust it over recomputed times.
+    if let Some(is_read) = chat.get("isRead").and_then(Value::as_bool) {
+        record.unread = !is_read;
+    }
+    Some(record)
+}
+
 fn name_hints_from_updates(updates: &Value) -> HashMap<String, String> {
     let mut names = HashMap::new();
     if let Some(users) = updates.get("users").and_then(Value::as_array) {
@@ -353,6 +371,34 @@ mod tests {
     use store::{ChatRecord, MemberRecord, MessageRecord};
 
     use super::*;
+
+    #[test]
+    fn the_consumer_read_flag_wins_over_recomputed_times() {
+        // Live capture shape (#169): isRead plus a string consumption horizon.
+        let chat = json!({
+            "id": "19:g@thread.v2",
+            "chatType": "chat",
+            "isOneOnOne": false,
+            "isRead": true,
+            "members": [{"mri": "8:live:ann"}],
+            "lastMessage": {
+                "id": "1794474789021",
+                "messagetype": "RichText/Html",
+                "content": "<p>hi</p>",
+                "from": "8:live:ann",
+                "imdisplayname": "Ann",
+                "originalarrivaltime": "2026-11-12T09:13:09.021Z"
+            }
+        });
+        let hints = HashMap::new();
+        let record = chat_record_from_update(&chat, "me", &hints).unwrap();
+        assert!(!record.unread);
+
+        let mut unread = chat;
+        unread["isRead"] = json!(false);
+        let record = chat_record_from_update(&unread, "me", &hints).unwrap();
+        assert!(record.unread);
+    }
 
     #[test]
     fn remember_me_reads_users_array() {

@@ -125,9 +125,14 @@ pub fn graph_chat_from_aggregator(chat: &Value, members: Vec<Value>) -> Option<C
         "group"
     };
     let preview = preview(id, &chat["lastMessage"]);
+    // Work chatsvc sends the horizon as a number, personal Teams Free as a numeric string.
     let read_ms = chat
         .pointer("/consumptionHorizon/originalArrivalTime")
-        .and_then(Value::as_i64)
+        .and_then(|value| {
+            value
+                .as_i64()
+                .or_else(|| value.as_str()?.trim().parse().ok())
+        })
         .unwrap_or(0);
     serde_json::from_value(json!({
         "id": id,
@@ -216,6 +221,25 @@ fn rfc3339(text: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_string_consumption_horizon_still_counts_as_read_time() {
+        // Personal Teams Free sends the horizon as a numeric string (live key capture, #169).
+        let chat = json!({
+            "id": "19:g@thread.v2",
+            "threadType": "chat",
+            "chatType": "chat",
+            "isOneOnOne": false,
+            "consumptionHorizon": {"originalArrivalTime": "1794474789021", "timeStamp": "1794474789021"}
+        });
+        let graph = graph_chat_from_aggregator(&chat, Vec::new()).unwrap();
+        assert!(
+            graph
+                .viewpoint
+                .and_then(|viewpoint| viewpoint.last_message_read_date_time)
+                .is_some()
+        );
+    }
+
     #[test]
     fn a_channel_thread_from_the_aggregator_is_no_chat() {
         let channel = json!({"id": "19:c@thread.skype", "threadType": "topic", "chatType": "chat", "isOneOnOne": false});
