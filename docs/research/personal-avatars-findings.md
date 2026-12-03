@@ -46,6 +46,8 @@ Probed through the same personal page-fetch after sign-in:
 
 The web client carries presence over its realtime (trouter) channel. Presence dots in personal mode are blocked on stage 5 of #169; HTTP probing is a dead end.
 
+External cross-check (2026-12-03): public write-ups of the Teams web client confirm the Trouter socket uses socket.io framing (e.g. `ua=BizChat` on work Teams) and carries auth/presence chatter, while chat content travels over a separate lazily-opened hub. On `teams.live.com/v2/` a page-level WebSocket tap installed before SPA boot saw **zero** WebSocket constructors over 35 s, and CDP `Network.webSocketCreated` saw none either (the tab may use a Worker or open Trouter only on user activity). No protocol facts were invented; the blocker stands.
+
 ## Reusable research tools
 
 CDP scripts were used in the session directory (`cdp_probe.py`, `cdp_avatar_meta.py`, `cdp_avatar_probe2-5.py`, `cdp_network_presence.py`, `cdp_csa_keys.py`). They attach to `http://127.0.0.1:9223/json/list`; enable the port with `TEAMS_WEBVIEW_CDP_PORT=9223` (development-only env flag in `crates/webview/src/lib.rs`). They log only key names / status codes, never tokens or response bodies.
