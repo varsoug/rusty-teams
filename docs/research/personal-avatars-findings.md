@@ -56,3 +56,15 @@ Earlier "zero WebSocket constructors" was an artefact: the tab had parked itself
 ## Reusable research tools
 
 CDP scripts were used in the session directory (`cdp_probe.py`, `cdp_avatar_meta.py`, `cdp_avatar_probe2-5.py`, `cdp_network_presence.py`, `cdp_csa_keys.py`). They attach to `http://127.0.0.1:9223/json/list`; enable the port with `TEAMS_WEBVIEW_CDP_PORT=9223` (development-only env flag in `crates/webview/src/lib.rs`). They log only key names / status codes, never tokens or response bodies.
+
+
+## Trouter deep-dive (2026-12-03, continued)
+
+Live CDP on an actively navigated `teams.live.com/v2/` tab (park-on-idle must be prevented by periodic `Runtime.evaluate`):
+
+- WS created: `wss://go.trouter.teams.microsoft.com/v4/c?tc=...&ua=SkypeSpaces...` and `wss://augloop.office.com/`.
+- Inbound socket.io frames are plain JSON `5:n::{...}` (not gzip in this capture): `trouter.connected` (fields `id`, `ccid`, `url`, `surl`, `curlb`, `healthUrl`; `url` looks like `https://pub-ent-euno-09-f.trouter.teams.microsoft.com:8443/v4/f/{id}/`), `trouter.message_loss`. No presence event at idle.
+- Outbound frames: `5:::{"name":"user.authenticate","args":[{"headers":{"X-Skypetoken":"…"}}]}`, `trouter.processed_message_loss`, `ping`.
+- HTTP: `POST https://teams.microsoft.com/registrar/prod/v2/registrations` with `X-Skypetoken` and `X-MS-Migration` headers (the work client uses `teams.cloud.microsoft/registrar/prod/V2/registrations` with Bearer).
+
+Our work `crates/chatsvc/assets/trouter.js` already parses `unifiedPresenceService` bodies (`body.presence[]` with `mri`, `presence.availability`, `presence.activity`, `calendarData.isOutOfOffice`) and forwards `{channel:'presence', entries}`. A personal variant would need: registrar URL + X-Skypetoken auth, `SkypeSpacesWeb` registration and presence callback wiring on the personal path. Presence dots remain blocked until that variant exists; HTTP probing is exhausted.
