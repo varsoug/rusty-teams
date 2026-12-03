@@ -68,3 +68,16 @@ Live CDP on an actively navigated `teams.live.com/v2/` tab (park-on-idle must be
 - HTTP: `POST https://teams.microsoft.com/registrar/prod/v2/registrations` with `X-Skypetoken` and `X-MS-Migration` headers (the work client uses `teams.cloud.microsoft/registrar/prod/V2/registrations` with Bearer).
 
 Our work `crates/chatsvc/assets/trouter.js` already parses `unifiedPresenceService` bodies (`body.presence[]` with `mri`, `presence.availability`, `presence.activity`, `calendarData.isOutOfOffice`) and forwards `{channel:'presence', entries}`. A personal variant would need: registrar URL + X-Skypetoken auth, `SkypeSpacesWeb` registration and presence callback wiring on the personal path. Presence dots remain blocked until that variant exists; HTTP probing is exhausted.
+
+
+## Proposed personal realtime implementation (not started)
+
+The work realtime stack is coupled to work auth; a personal variant needs these changes, in this order:
+
+1. `crates/chatsvc/src/realtime/runner.rs`: `PageScript::new` currently parameterises only names and two booleans. Add a `personal` mode that replaces the four hardcoded auth/registrar strings in `assets/trouter.js`: registrar → `https://teams.microsoft.com/registrar/prod/v2/registrations`, `Authorization: 'Bearer ' + state.token` → `X-Skypetoken: state.token` (3 sites: registrar POST, `user.authenticate`, DELETE), and registration → `CALLING_REGISTRATION` (`SkypeSpacesWeb`, matching captured `ua=SkypeSpaces`).
+2. `runner.rs` `Runner::ensure`: branch on personal — call `Session::run_page_script(App::Personal, <personal ensure body>, args)` instead of `run_with_token(App::Teams, &ic3_scope(), …)`. The SkypeToken must be acquired **inside the page** by reusing the authz sequence from `assets/personal_cookie_fetch.js` (MSAL bearer → POST `/api/auth/v2.0/authz/consumer` → cache `skypeToken.skypetoken`); it must never be returned to Rust (ADR 0027).
+3. `realtime/mod.rs`: `Realtime::start_with` must not call a token acquisition for personal; `host::resolve` should use the captured `go.trouter.teams.microsoft.com` default (already the default host).
+4. `app-state/src/personal_sync.rs`: after `PersonalSession` event, start a `Realtime` with a personal config on its own instance names, feed `RealtimeEvent::Presence` into `Directory::set_presence` and emit an `AppEvent::Directory`, using the same mapping as `AppState::sync_presence` but without an Engine.
+5. Verify with live CDP: after `trouter.connected` + registrar POST, the regional `/v4/f/{id}/` channel should deliver `unifiedPresenceService` callbacks; the existing work `trouter.js` already maps those to `{channel:'presence', entries}` with `mri`/`availability`/`activity`/`isOutOfOffice`.
+
+Do not start (1)-(4) without a live account available for verification; the work path must keep using the untouched code.
