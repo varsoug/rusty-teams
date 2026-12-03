@@ -277,6 +277,7 @@ mod keys {
             demo: true,
             read_only: false,
             demo_sync: None,
+            ..Default::default()
         };
         let (handle, composer) = cx.update(|cx| {
             let app = cx.new(|_| AppState::new(store, mode));
@@ -1666,6 +1667,7 @@ mod keys {
             demo: true,
             read_only: false,
             demo_sync: None,
+            ..Default::default()
         };
         let (handle, composer) = cx.update(|cx| {
             let app = cx.new(|_| AppState::new(store, mode));
@@ -1713,6 +1715,7 @@ mod keys {
             demo: true,
             read_only: false,
             demo_sync: None,
+            ..Default::default()
         };
         let (handle, composer) = cx.update(|cx| {
             let app = cx.new(|_| AppState::new(store, mode));
@@ -1750,6 +1753,7 @@ mod keys {
             demo: true,
             read_only: false,
             demo_sync: None,
+            ..Default::default()
         };
         let (handle, composer) = cx.update(|cx| {
             let app = cx.new(|_| AppState::new(store, mode));
