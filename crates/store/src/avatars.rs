@@ -41,6 +41,23 @@ impl Store {
         Ok(())
     }
 
+    /// All cached avatars, including the ones with no photo (bytes = NULL).
+    pub fn all_avatars(&self) -> Result<Vec<AvatarRecord>> {
+        let connection = self.read()?;
+        let mut statement = connection.prepare_cached(
+            "SELECT user_id, bytes, content_type, fetched_at FROM avatars",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(AvatarRecord {
+                user_id: row.get(0)?,
+                bytes: row.get(1)?,
+                content_type: row.get(2)?,
+                fetched_at: from_millis(row.get(3)?),
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Ids with no avatar row or a row fetched before `cutoff`.
     pub fn avatar_ids_needing_fetch(
         &self,

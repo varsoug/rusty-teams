@@ -465,6 +465,17 @@ impl AppState {
             section_changes: crate::section_actions::SectionChanges::default(),
         };
         state.local_previews = load_local_previews(&state.store);
+        // Load cached avatars up front: personal mode has no engine-driven directory pass,
+        // and faces render before any request_avatars call reaches the backend.
+        if let Ok(records) = state.store.all_avatars() {
+            for record in records {
+                let photo = match record.bytes {
+                    Some(bytes) => data::avatar_state_from(&record.content_type, bytes, false),
+                    None => crate::data::AvatarState::Missing,
+                };
+                state.directory.set_avatar(&record.user_id, photo);
+            }
+        }
         state.followed_presence = crate::presence_follow::load_followed(&state.store);
         state.collapsed = state.load_collapsed();
         state.call_share_sound = crate::call::load_share_sound(&state.store);
