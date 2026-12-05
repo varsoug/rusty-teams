@@ -185,6 +185,10 @@ pub struct AppState {
     pub restorable_deletes: crate::restorable_deletes::RestorableDeletes,
     pub typing: TypingState,
     typing_timer_running: bool,
+    /// The presence refresh tick runs once the engine or the personal session is up.
+    pub(crate) presence_refresh_started: bool,
+    /// Whether this window is in front; only an active window refreshes presence.
+    pub(crate) window_active: bool,
     pub(crate) sidebar_load: crate::sidebar_load::SidebarLoad,
     pub(crate) warm_chats: crate::warm_chats::WarmChats,
     pub local_previews: HashMap<String, LocalPreview>,
@@ -383,6 +387,8 @@ impl AppState {
             restorable_deletes: Default::default(),
             typing: TypingState::default(),
             typing_timer_running: false,
+            presence_refresh_started: false,
+            window_active: true,
             sidebar_load: Default::default(),
             warm_chats: Default::default(),
             local_previews: HashMap::new(),
@@ -1052,16 +1058,27 @@ impl AppState {
             self.directory.mark_presence_requested(&wanted, now);
             drop(data::watch_presence(&engine, wanted.clone()));
             let done = data::refresh_presence(&engine, wanted.clone());
-            self.on_done(done, cx, move |state, cx| {
-                let changed = state.sync_presence();
-                state.announce_followed_changes(cx);
-                state.directory.save_presence(&state.store, &changed);
-                let loading_cleared = state.directory.settle_presence(&wanted);
-                if loading_cleared || !changed.is_empty() {
-                    cx.emit(AppEvent::Directory);
-                    cx.notify();
-                }
-            });
+            cx.spawn(async move |this, cx| {
+                let failed = match done.await {
+                    Ok(result) => result.is_err(),
+                    Err(_) => true,
+                };
+                this.update(cx, |state, cx| {
+                    if failed {
+                        state.directory.presence_request_failed(&wanted);
+                    }
+                    let changed = state.sync_presence();
+                    state.announce_followed_changes(cx);
+                    state.directory.save_presence(&state.store, &changed);
+                    let loading_cleared = state.directory.settle_presence(&wanted);
+                    if loading_cleared || !changed.is_empty() {
+                        cx.emit(AppEvent::Directory);
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .detach();
         } else if let Some(session) = self.personal_session.clone() {
             // Personal Teams Free has no Graph engine, so presence is read through the same
             // page-fetch session the personal chats use.
@@ -1074,25 +1091,31 @@ impl AppState {
                     chatsvc::personal::presences(&transport, &lookups).await
                 })
                 .await;
-                let updates = match found {
-                    Ok(Ok(presences)) => presences
-                        .into_iter()
-                        .map(|presence| PresenceUpdate {
-                            user_id: presence.user_id,
-                            availability: presence.availability,
-                            activity: presence.activity,
-                        })
-                        .collect::<Vec<_>>(),
+                let (updates, failed) = match found {
+                    Ok(Ok(presences)) => (
+                        presences
+                            .into_iter()
+                            .map(|presence| PresenceUpdate {
+                                user_id: presence.user_id,
+                                availability: presence.availability,
+                                activity: presence.activity,
+                            })
+                            .collect::<Vec<_>>(),
+                        false,
+                    ),
                     Ok(Err(error)) => {
                         crate::diagnostics::record(format!("personal presence: {error}"));
-                        Vec::new()
+                        (Vec::new(), true)
                     }
                     Err(_) => {
                         crate::diagnostics::record("personal presence: task dropped".to_owned());
-                        Vec::new()
+                        (Vec::new(), true)
                     }
                 };
                 let _ = this.update(cx, |state, cx| {
+                    if failed {
+                        state.directory.presence_request_failed(&ids);
+                    }
                     state.apply_personal_presence(updates, cx);
                     if state.directory.settle_presence(&ids) {
                         cx.emit(AppEvent::Directory);
@@ -1601,6 +1624,7 @@ impl AppState {
                 let waiting = self.directory.waiting_presence_ids();
                 self.request_presence(waiting, cx);
                 self.watch_followed_presence(cx);
+                self.start_presence_refresh(cx);
                 self.refresh_own_status(cx);
                 cx.emit(AppEvent::Status);
             }
@@ -1712,6 +1736,7 @@ impl AppState {
                 self.resend_pending_receipts(&session);
                 self.start_personal_realtime(session, cx);
                 self.resend_outbox(cx);
+                self.start_presence_refresh(cx);
             }
         }
         cx.notify();

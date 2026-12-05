@@ -54,6 +54,7 @@ pub mod people;
 mod personal_sync;
 pub mod post_follow;
 pub mod presence_follow;
+pub mod presence_refresh;
 pub mod profile_model;
 pub mod profile_state;
 pub mod reaction_model;
