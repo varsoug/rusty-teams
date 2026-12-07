@@ -481,13 +481,15 @@ impl AppShell {
             crate::active_appearance::system_appearance_changed(window.appearance(), cx);
         });
         let activation_observation = cx.observe_window_activation(window, |this, window, cx| {
-            if window.is_window_active() {
-                this.state
-                    .update(cx, |state, cx| state.refresh_calendar(cx));
-            } else {
-                this.state
-                    .update(cx, |state, cx| state.release_push_to_talk(cx));
-            }
+            let active = window.is_window_active();
+            this.state.update(cx, |state, cx| {
+                state.set_window_active(active, cx);
+                if active {
+                    state.refresh_calendar(cx);
+                } else {
+                    state.release_push_to_talk(cx);
+                }
+            });
         });
         let closing = notifications.clone();
         window.on_window_should_close(cx, move |_, cx| main_window_may_close(&closing, cx));
