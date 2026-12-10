@@ -105,6 +105,11 @@ impl AppState {
             .filter(|_| removed)
             .and_then(|chat_id| self.next_chat_after(chat_id));
         self.adopt_loaded_sidebar(loaded, cx);
+        // Personal mode has no Graph engine to discover people: ask for the photos of the
+        // members that just arrived (the session event asks again once sign-in is up).
+        if self.personal_session.is_some() {
+            self.request_personal_avatars(cx);
+        }
         self.warm_recent_chats();
         if removed {
             self.leave_removed_selection(next, cx);

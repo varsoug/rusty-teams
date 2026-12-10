@@ -482,6 +482,17 @@ impl AppState {
             section_changes: crate::section_actions::SectionChanges::default(),
         };
         state.local_previews = load_local_previews(&state.store);
+        // Cached photos before the first frame: personal mode fetches them over the page, not
+        // through the engine, so nothing would ask for them before the sidebar is drawn.
+        if let Ok(records) = state.store.all_avatars() {
+            for record in records {
+                let photo = match record.bytes {
+                    Some(bytes) => data::avatar_state_from(&record.content_type, bytes, false),
+                    None => data::AvatarState::Missing,
+                };
+                state.directory.set_avatar(&record.user_id, photo);
+            }
+        }
         state.followed_presence = crate::presence_follow::load_followed(&state.store);
         state.collapsed = state.load_collapsed();
         state.call_share_sound = crate::call::load_share_sound(&state.store);
@@ -829,10 +840,89 @@ impl AppState {
                 cx.notify();
             });
             changed = true;
+        } else if let Some(session) = self
+            .personal_session
+            .clone()
+            .filter(|_| !uncached.is_empty())
+        {
+            // Personal Teams Free has no Graph engine: photos come from the consumer
+            // profile-picture route on teams.live.com (see chatsvc::personal::avatars).
+            let names = self.personal_avatar_names();
+            self.directory.mark_avatars_pending(&uncached);
+            let store = self.store.clone();
+            let requested = uncached.clone();
+            let done = crate::runtime::spawn(async move {
+                for user_id in &requested {
+                    let name = names.get(user_id).map(String::as_str).unwrap_or_default();
+                    match chatsvc::personal::avatars::fetch(&session, user_id, name).await {
+                        Ok(Some(photo)) => {
+                            let _ = store.upsert_avatar(&store::AvatarRecord {
+                                user_id: user_id.clone(),
+                                bytes: Some(photo.bytes),
+                                content_type: photo.content_type,
+                                fetched_at: Utc::now(),
+                            });
+                        }
+                        Ok(None) => {
+                            // No photo in Teams Free: leave the row out so a later sync can
+                            // retry instead of caching "no photo" forever.
+                        }
+                        Err(error) => {
+                            app_base::diagnostics::record(format!("personal avatar: {error}"))
+                        }
+                    }
+                }
+                Ok::<(), String>(())
+            });
+            self.on_done(done, cx, move |state, cx| {
+                state.resolve_pending_avatars(&uncached);
+                cx.emit(AppEvent::Directory);
+                cx.notify();
+            });
+            changed = true;
         }
         if changed {
             cx.emit(AppEvent::Directory);
             cx.notify();
+        }
+    }
+
+    /// Names for the personal profile-picture route, which answers 404 without a
+    /// `displayname` query value. Anyone the sidebar does not name falls back to their id.
+    fn personal_avatar_names(&self) -> HashMap<String, String> {
+        let mut names = HashMap::new();
+        if let Some(me) = self.directory.me.as_ref() {
+            names.insert(me.user_id.clone(), me.display_name.clone());
+        }
+        for chat in &self.sidebar.chats {
+            for member in &chat.members {
+                if let Some(user_id) = member.user_id.as_deref() {
+                    names
+                        .entry(user_id.to_owned())
+                        .or_insert_with(|| member.display_name.clone());
+                }
+            }
+        }
+        names
+    }
+
+    /// Asks for the photos of everyone the personal sidebar lists. Personal mode has no engine
+    /// to discover people, so the sidebar is the only source of ids.
+    pub fn request_personal_avatars(&mut self, cx: &mut Context<Self>) {
+        let mut user_ids: Vec<String> = self
+            .sidebar
+            .chats
+            .iter()
+            .flat_map(|chat| {
+                chat.members
+                    .iter()
+                    .filter_map(|member| member.user_id.clone())
+            })
+            .collect();
+        user_ids.sort();
+        user_ids.dedup();
+        if !user_ids.is_empty() {
+            self.request_avatars(user_ids, cx);
         }
     }
 
@@ -1783,6 +1873,7 @@ impl AppState {
                 self.resend_pending_receipts(&session);
                 self.start_personal_realtime(session, cx);
                 self.resend_outbox(cx);
+                self.request_personal_avatars(cx);
             }
         }
         cx.notify();

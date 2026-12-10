@@ -5,6 +5,10 @@ version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Lets other crates script the app tab in their own tests.
+test-support = []
+
 [dependencies]
 base64.workspace = true
 futures-util.workspace = true

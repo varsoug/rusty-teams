@@ -9,8 +9,11 @@ pub mod personal_account;
 mod request;
 mod scope;
 mod session;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 mod test_tab;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub use test_tab::{ScriptedTab, page_result};
 pub mod token_plane;
 mod trace;
 mod transport;

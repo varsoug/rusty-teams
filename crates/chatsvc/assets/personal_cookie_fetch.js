@@ -119,6 +119,22 @@ try {
     init.body = typeof args.body === "string" ? args.body : JSON.stringify(args.body);
   }
   const response = await fetch(args.url, init);
+  // Profile photos are binary; every other route answers JSON or text.
+  if (args.binary === true) {
+    if (!response.ok) {
+      return { status: response.status, contentType: null, body: null };
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    let encoded = "";
+    for (let i = 0; i < bytes.length; i += 1) {
+      encoded += String.fromCharCode(bytes[i]);
+    }
+    return {
+      status: response.status,
+      contentType: response.headers.get("Content-Type"),
+      body: btoa(encoded),
+    };
+  }
   const text = await response.text();
   let body = text;
   try {

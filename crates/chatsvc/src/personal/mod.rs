@@ -4,6 +4,7 @@
 //! `docs/research/internal-endpoints.md`. List/read/send are researched; other
 //! operations still return [`PersonalError::NotResearched`].
 
+pub mod avatars;
 pub mod calendar;
 pub mod calling;
 pub mod chat;
@@ -14,6 +15,7 @@ pub mod presence;
 mod protocol;
 pub mod read_horizon;
 
+pub use avatars::{ProfilePhoto, profile_picture_url};
 pub use chat::{
     ChatParityStage, PersonalMessages, chat_ids_from_updates, delete_message, edit_html,
     ensure_stage, fetch_messages, fetch_updates, messages, native_messages_from_list,

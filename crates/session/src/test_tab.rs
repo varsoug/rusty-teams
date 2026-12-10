@@ -11,30 +11,30 @@ use crate::transport::{BoxFuture, Diagnosis, OpenedTab, Transport};
 /// A Teams tab that answers each `Runtime.evaluate` with the next scripted value.
 /// Without a value left the evaluation stays pending, like a stuck page.
 #[derive(Default)]
-pub(crate) struct ScriptedTab {
+pub struct ScriptedTab {
     answers: Arc<Mutex<VecDeque<Value>>>,
     expressions: Arc<Mutex<Vec<String>>>,
 }
 
 impl ScriptedTab {
-    pub(crate) fn answering(answers: Vec<Value>) -> Arc<Self> {
+    pub fn answering(answers: Vec<Value>) -> Arc<Self> {
         Arc::new(ScriptedTab {
             answers: Arc::new(Mutex::new(answers.into())),
             expressions: Arc::default(),
         })
     }
 
-    pub(crate) fn push(&self, answer: Value) {
+    pub fn push(&self, answer: Value) {
         self.answers.lock().unwrap().push_back(answer);
     }
 
-    pub(crate) fn expressions(&self) -> Vec<String> {
+    pub fn expressions(&self) -> Vec<String> {
         self.expressions.lock().unwrap().clone()
     }
 }
 
 /// One page answer with a single result.
-pub(crate) fn page_result(status: u16, retry_after: Option<&str>) -> Value {
+pub fn page_result(status: u16, retry_after: Option<&str>) -> Value {
     json!({"results": [{"status": status, "body": null, "retryAfter": retry_after}]})
 }
 
@@ -45,7 +45,7 @@ impl Transport for ScriptedTab {
 
     fn open(&self, app: App, _with_events: bool) -> BoxFuture<'_, Result<Option<OpenedTab>>> {
         Box::pin(async move {
-            if app != App::Teams {
+            if !matches!(app, App::Teams | App::Personal) {
                 return Ok(None);
             }
             let TabChannel {
