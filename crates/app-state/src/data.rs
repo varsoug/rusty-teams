@@ -377,6 +377,14 @@ impl Directory {
         loading_cleared
     }
 
+    /// A presence request failed or was dropped: forget that it was asked, so the next refresh
+    /// asks again instead of waiting out [`PRESENCE_MAX_AGE`]. A later push still sets the status.
+    pub fn presence_request_failed(&mut self, user_ids: &[String]) {
+        for user_id in user_ids {
+            self.presence_requested.remove(user_id);
+        }
+    }
+
     pub fn waiting_presence_ids(&self) -> Vec<String> {
         self.presence_pending.iter().cloned().collect()
     }
@@ -1219,6 +1227,52 @@ mod tests {
             vec!["u"]
         );
         assert_eq!(directory.presence_of("u").kind(), PresenceKind::Unknown);
+    }
+
+    #[test]
+    fn a_presence_answer_past_the_max_age_is_asked_for_again() {
+        let mut directory = Directory::default();
+        let start = Instant::now();
+        directory
+            .presence
+            .insert("u".to_owned(), (PresenceKind::Available, start));
+        let still_fresh = start + PRESENCE_MAX_AGE - Duration::from_secs(1);
+        assert!(
+            directory
+                .stale_presence(["u".to_owned()], still_fresh, false)
+                .is_empty()
+        );
+        let stale = start + PRESENCE_MAX_AGE + Duration::from_secs(1);
+        assert_eq!(
+            directory.stale_presence(["u".to_owned()], stale, false),
+            vec!["u"]
+        );
+    }
+
+    #[test]
+    fn a_fresh_presence_request_is_not_asked_again() {
+        let mut directory = Directory::default();
+        let now = Instant::now();
+        let ids = ["u".to_owned()];
+        directory.mark_presence_requested(&ids, now);
+        assert!(directory.stale_presence(ids.clone(), now, false).is_empty());
+        let before_ttl = now + PRESENCE_MAX_AGE - Duration::from_secs(1);
+        assert!(
+            directory
+                .stale_presence(ids.clone(), before_ttl, false)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_failed_presence_request_is_asked_for_again_right_away() {
+        let mut directory = Directory::default();
+        let now = Instant::now();
+        let ids = ["u".to_owned()];
+        directory.mark_presence_requested(&ids, now);
+        assert!(directory.stale_presence(ids.clone(), now, false).is_empty());
+        directory.presence_request_failed(&ids);
+        assert_eq!(directory.stale_presence(ids.clone(), now, false), ids);
     }
 
     #[test]
